@@ -1,9 +1,12 @@
 import { X } from 'lucide-react';
 import { useState } from 'react';
 import { CATEGORY_META } from '../data/defaults.ts';
+import { formatCurrency } from '../engine/format.ts';
 import type { Transaction, TransactionCategory, TransactionKind } from '../types/finance.ts';
 
 interface QuickLogModalProps {
+  currencyCode: string;
+  monthlyTakeHomeIncome: number;
   onClose: () => void;
   onSave: (tx: Omit<Transaction, 'id'>) => void;
 }
@@ -19,11 +22,22 @@ const EXPENSE_CATEGORIES: TransactionCategory[] = [
   'other',
 ];
 
-export function QuickLogModal({ onClose, onSave }: QuickLogModalProps) {
+export function QuickLogModal({
+  currencyCode,
+  monthlyTakeHomeIncome,
+  onClose,
+  onSave,
+}: QuickLogModalProps) {
   const [kind, setKind] = useState<TransactionKind>('expense');
   const [category, setCategory] = useState<TransactionCategory>('food');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
+
+  const parsedNum = Number(amount);
+  const hourlyPay = Math.max(10, monthlyTakeHomeIncome / 160);
+  const workHours = Number.isFinite(parsedNum) && parsedNum > 0 ? parsedNum / hourlyPay : 0;
+  const future10Yr =
+    Number.isFinite(parsedNum) && parsedNum > 0 ? parsedNum * Math.pow(1.055, 10) : 0;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,7 +58,7 @@ export function QuickLogModal({ onClose, onSave }: QuickLogModalProps) {
       note:
         note.trim() ||
         (kind === 'transfer_nyc'
-          ? 'Deposit to NYC Fund'
+          ? 'Deposit to Move Fund'
           : kind === 'transfer_invest'
             ? 'Index fund contribution'
             : CATEGORY_META[resolvedCategory].label),
@@ -74,7 +88,7 @@ export function QuickLogModal({ onClose, onSave }: QuickLogModalProps) {
         <div className="segment-group" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
           {[
             { id: 'expense', label: 'Expense' },
-            { id: 'transfer_nyc', label: 'To NYC' },
+            { id: 'transfer_nyc', label: 'To Move' },
             { id: 'transfer_invest', label: 'Invest' },
             { id: 'income', label: 'Income' },
           ].map((opt) => (
@@ -91,7 +105,7 @@ export function QuickLogModal({ onClose, onSave }: QuickLogModalProps) {
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="field">
-            <label htmlFor="log-amount">Amount ($)</label>
+            <label htmlFor="log-amount">Amount</label>
             <input
               id="log-amount"
               type="number"
@@ -105,6 +119,22 @@ export function QuickLogModal({ onClose, onSave }: QuickLogModalProps) {
               required
             />
           </div>
+
+          {kind === 'expense' && workHours > 0 && (
+            <div
+              style={{
+                padding: '8px 11px',
+                borderRadius: 10,
+                background: 'var(--surface-warm)',
+                fontSize: 12,
+                color: 'var(--warning)',
+              }}
+            >
+              <strong>Reality Check:</strong> Costs ~<strong>{workHours.toFixed(1)} hrs</strong> of
+              work, or{' '}
+              <strong>{formatCurrency(future10Yr, { currencyCode })}</strong> in 10 yrs if invested.
+            </div>
+          )}
 
           {kind === 'expense' && (
             <div className="field">
@@ -130,7 +160,7 @@ export function QuickLogModal({ onClose, onSave }: QuickLogModalProps) {
               type="text"
               placeholder={
                 kind === 'transfer_nyc'
-                  ? 'Payday auto-save (updates NYC balance!)'
+                  ? 'Payday auto-save (updates Move balance!)'
                   : 'e.g. Groceries, Metro, Freelance'
               }
               value={note}

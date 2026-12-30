@@ -18,7 +18,11 @@ import { TodayTab } from './components/TodayTab.tsx';
 import { calculateCashFlow } from './engine/cashFlow.ts';
 import { evaluateMoneyLadder, getNextSmartMove } from './engine/coach.ts';
 import { calculateNycReadiness, getNycDedicatedSavings } from './engine/nycPlan.ts';
-import { calculateNetWorth, projectCompoundGrowth } from './engine/wealth.ts';
+import {
+  calculateFreedomMetrics,
+  calculateNetWorth,
+  projectCompoundGrowth,
+} from './engine/wealth.ts';
 import { useHarborState } from './state/useHarborState.ts';
 import type { TabId } from './types/finance.ts';
 
@@ -70,6 +74,11 @@ export function App() {
         state.estimatedGrossAnnualIncome,
       ),
     [state.nycPlan, nycSavings, cashFlow.nycTransfers, state.estimatedGrossAnnualIncome],
+  );
+
+  const freedom = useMemo(
+    () => calculateFreedomMetrics(state.assets, state.debts, nyc.coreMonthlyTotal),
+    [state.assets, state.debts, nyc.coreMonthlyTotal],
   );
 
   const ladder = useMemo(
@@ -158,6 +167,7 @@ export function App() {
             plan={state.nycPlan}
             cashFlow={cashFlow}
             netWorth={netWorth}
+            freedom={freedom}
             smartMove={smartMove}
             currencyCode={state.currencyCode}
             checklist={state.checklist}
@@ -211,9 +221,12 @@ export function App() {
         {activeTab === 'grow' && (
           <GrowTab
             currencyCode={state.currencyCode}
+            monthlyTakeHomeIncome={state.monthlyTakeHomeIncome}
+            coreMonthlyLiving={nyc.coreMonthlyTotal}
             assets={state.assets}
             debts={state.debts}
             netWorth={netWorth}
+            freedom={freedom}
             ladder={ladder}
             employerMatchCaptured={state.employerMatchCaptured}
             growth={state.growth}
@@ -280,6 +293,8 @@ export function App() {
 
       {showLogModal && (
         <QuickLogModal
+          currencyCode={state.currencyCode}
+          monthlyTakeHomeIncome={state.monthlyTakeHomeIncome}
           onClose={() => setShowLogModal(false)}
           onSave={addTransaction}
         />

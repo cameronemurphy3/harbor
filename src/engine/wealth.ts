@@ -11,6 +11,53 @@ export interface NetWorthSummary {
   netWorth: number;
 }
 
+export interface FreedomMetrics {
+  monthlySleepIncome: number;
+  monthlyDebtDrain: number;
+  netPassiveMonthly: number;
+  monthsOfFreedom: number;
+  freedomPct: number;
+}
+
+export function calculateFreedomMetrics(
+  assets: AssetAccount[],
+  debts: DebtAccount[],
+  coreMonthlyLiving: number,
+): FreedomMetrics {
+  let annualSleep = 0;
+  let liquidCash = 0;
+  for (const a of assets) {
+    const bal = Math.max(0, a.balance);
+    const apy = Math.max(0, a.expectedApyPct) / 100;
+    annualSleep += bal * apy;
+    if (a.bucket === 'checking' || a.bucket === 'emergency' || a.bucket === 'hysa_nyc') {
+      liquidCash += bal;
+    }
+  }
+
+  let annualDebtDrain = 0;
+  for (const d of debts) {
+    const bal = Math.max(0, d.balance);
+    const apr = Math.max(0, d.aprPct) / 100;
+    annualDebtDrain += bal * apr;
+  }
+
+  const monthlySleepIncome = annualSleep / 12;
+  const monthlyDebtDrain = annualDebtDrain / 12;
+  const netPassiveMonthly = monthlySleepIncome - monthlyDebtDrain;
+  const monthlyBase = Math.max(1, coreMonthlyLiving);
+  const monthsOfFreedom = liquidCash / monthlyBase;
+  const freedomPct = Math.min(100, (monthlySleepIncome / monthlyBase) * 100);
+
+  return {
+    monthlySleepIncome,
+    monthlyDebtDrain,
+    netPassiveMonthly,
+    monthsOfFreedom,
+    freedomPct,
+  };
+}
+
 export interface GrowthPoint {
   year: number;
   contributed: number;

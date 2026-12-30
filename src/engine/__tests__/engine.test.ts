@@ -6,8 +6,13 @@ import { evaluateMoneyLadder, getNextSmartMove } from '../coach.ts';
 import { parseBankCsv } from '../csvImport.ts';
 import { calculateNycReadiness } from '../nycPlan.ts';
 import { calculatePaycheckSplit } from '../paycheck.ts';
+import { createRatRaceGame, playRatRaceTurn } from '../ratRace.ts';
 import { estimateTaxes } from '../taxes.ts';
-import { calculateNetWorth, projectCompoundGrowth } from '../wealth.ts';
+import {
+  calculateFreedomMetrics,
+  calculateNetWorth,
+  projectCompoundGrowth,
+} from '../wealth.ts';
 
 test('calculateCashFlow computes totals, safe-to-spend, and splits', () => {
   const state = createDefaultState();
@@ -171,4 +176,26 @@ test('parseBankCsv auto-detects headers, categorizes, and skips duplicates', () 
   assert.equal(result.imported[0].category, 'food');
   assert.equal(result.imported[1].category, 'transit');
   assert.equal(result.imported[2].kind, 'income');
+});
+
+test('calculateFreedomMetrics computes sleep income, debt drain, and months of freedom', () => {
+  const state = createDefaultState();
+  const fm = calculateFreedomMetrics(state.assets, state.debts, 2520);
+  assert.ok(fm.monthlySleepIncome > 70 && fm.monthlySleepIncome < 90);
+  assert.ok(fm.monthlyDebtDrain > 40 && fm.monthlyDebtDrain < 50);
+  assert.ok(fm.monthsOfFreedom > 4.5 && fm.monthsOfFreedom < 4.7);
+});
+
+test('ratRace simulator advances months, updates sleep income, and detects win', () => {
+  let game = createRatRaceGame(4000, 2000, 3000);
+  assert.equal(game.status, 'playing');
+  const startMonth = game.month;
+  game = playRatRaceTurn(game, 'accept'); // Card 0: HYSA +25/mo
+  assert.equal(game.month, startMonth + 1);
+  assert.ok(game.sleepIncomeMonthly > 40);
+
+  // Force near win and accept final card
+  game = { ...game, billsMonthly: 500, sleepIncomeMonthly: 480, cash: 5000, cardIndex: 0 };
+  game = playRatRaceTurn(game, 'accept');
+  assert.equal(game.status, 'won');
 });

@@ -1,17 +1,31 @@
-import { Check, ChevronDown, ChevronUp } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Gamepad2, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import { GLOSSARY_TERMS, RETURN_PRESETS } from '../data/defaults.ts';
+import { PLAYBOOK_LESSONS } from '../data/playbook.ts';
 import type { LadderRung } from '../engine/coach.ts';
 import { formatCurrency, formatPct } from '../engine/format.ts';
-import type { GrowthProjection, NetWorthSummary } from '../engine/wealth.ts';
+import {
+  createRatRaceGame,
+  playRatRaceTurn,
+  RAT_RACE_DECK,
+  type RatRaceGameState,
+} from '../engine/ratRace.ts';
+import type {
+  FreedomMetrics,
+  GrowthProjection,
+  NetWorthSummary,
+} from '../engine/wealth.ts';
 import type { AssetAccount, DebtAccount, GrowthSettings } from '../types/finance.ts';
 import { CompoundChart } from './CompoundChart.tsx';
 
 interface GrowTabProps {
   currencyCode: string;
+  monthlyTakeHomeIncome: number;
+  coreMonthlyLiving: number;
   assets: AssetAccount[];
   debts: DebtAccount[];
   netWorth: NetWorthSummary;
+  freedom: FreedomMetrics;
   ladder: LadderRung[];
   employerMatchCaptured: boolean;
   growth: GrowthSettings;
@@ -24,9 +38,12 @@ interface GrowTabProps {
 
 export function GrowTab({
   currencyCode,
+  monthlyTakeHomeIncome,
+  coreMonthlyLiving,
   assets,
   debts,
   netWorth,
+  freedom,
   ladder,
   employerMatchCaptured,
   growth,
@@ -37,10 +54,50 @@ export function GrowTab({
   onUpdateGrowth,
 }: GrowTabProps) {
   const [openTermId, setOpenTermId] = useState<string | null>('compound');
+  const [learnMode, setLearnMode] = useState<'playbook' | 'game' | 'glossary'>('playbook');
+  const [game, setGame] = useState<RatRaceGameState>(() =>
+    createRatRaceGame(monthlyTakeHomeIncome, coreMonthlyLiving, netWorth.totalCash),
+  );
+
   const fmt = (v: number) => formatCurrency(v, { currencyCode });
+  const currentCard = RAT_RACE_DECK[game.cardIndex % RAT_RACE_DECK.length];
+  const gameFreedomPct = Math.min(
+    100,
+    Math.round((game.sleepIncomeMonthly / Math.max(1, game.billsMonthly)) * 100),
+  );
 
   return (
     <>
+      <section className="card card-tint">
+        <div className="section-title">
+          <span>Your Freedom &amp; Cashflow Lens</span>
+          <span className="pill pill-success">
+            {freedom.monthsOfFreedom.toFixed(1)} mo cushion
+          </span>
+        </div>
+        <div className="grid-2" style={{ gap: 8 }}>
+          <div className="metric-box" style={{ background: 'var(--surface)' }}>
+            <p className="metric-label">Puts Money In (Sleep)</p>
+            <p className="metric-val" style={{ fontSize: 17, color: 'var(--success)' }}>
+              +{fmt(freedom.monthlySleepIncome)}/mo
+            </p>
+            <p className="metric-sub">
+              Covers {freedom.freedomPct.toFixed(1)}% of bills
+            </p>
+          </div>
+          <div className="metric-box" style={{ background: 'var(--surface)' }}>
+            <p className="metric-label">Takes Money Out (Debt)</p>
+            <p className="metric-val" style={{ fontSize: 17, color: 'var(--danger)' }}>
+              −{fmt(freedom.monthlyDebtDrain)}/mo
+            </p>
+            <p className="metric-sub">
+              Net: {freedom.netPassiveMonthly >= 0 ? '+' : ''}
+              {fmt(freedom.netPassiveMonthly)}/mo
+            </p>
+          </div>
+        </div>
+      </section>
+
       <section className="card">
         <div className="section-title">
           <span>Compound Growth Visualizer</span>
@@ -162,10 +219,6 @@ export function GrowTab({
         <div className="section-title">
           <span>The Simple 6-Step Money Ladder</span>
         </div>
-        <p className="muted" style={{ marginBottom: 10, fontSize: 12.5 }}>
-          Follow this order so you build safety first, move to NYC calmly, and let long-term assets
-          snowball.
-        </p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {ladder.map((rung) => (
@@ -203,92 +256,257 @@ export function GrowTab({
 
       <section className="card">
         <div className="section-title">
-          <span>Your Net Worth (Tap to Edit)</span>
+          <span>Net Worth (Tap to Edit)</span>
           <span className="tx-amount">{fmt(netWorth.netWorth)}</span>
         </div>
 
-        <p className="eyebrow">Assets (What you own)</p>
+        <p className="eyebrow">Assets (Puts money in / grows)</p>
         <div className="list-stack" style={{ marginBottom: 12 }}>
-          {assets.map((asset) => (
-            <div className="list-row" key={asset.id}>
-              <div>
-                <p className="list-title">{asset.name}</p>
-                <p className="list-sub">
-                  {asset.bucket === 'hysa_nyc'
-                    ? 'Feeds your NYC Move goal'
-                    : asset.bucket === 'retirement' || asset.bucket === 'brokerage'
-                      ? 'Long-term growth'
-                      : 'Cash & safety'}
-                </p>
+          {assets.map((asset) => {
+            const monthlyEarn = (asset.balance * (asset.expectedApyPct / 100)) / 12;
+            return (
+              <div className="list-row" key={asset.id}>
+                <div>
+                  <p className="list-title">{asset.name}</p>
+                  <p className="list-sub">
+                    {asset.expectedApyPct}% est · +{fmt(monthlyEarn)}/mo sleep income
+                  </p>
+                </div>
+                <input
+                  type="number"
+                  min={0}
+                  step={100}
+                  aria-label={`${asset.name} balance`}
+                  className="inline-input"
+                  value={asset.balance}
+                  onChange={(e) => onUpdateAsset(asset.id, Number(e.target.value) || 0)}
+                />
               </div>
-              <input
-                type="number"
-                min={0}
-                step={100}
-                aria-label={`${asset.name} balance`}
-                className="inline-input"
-                value={asset.balance}
-                onChange={(e) => onUpdateAsset(asset.id, Number(e.target.value) || 0)}
-              />
-            </div>
-          ))}
+            );
+          })}
         </div>
 
-        <p className="eyebrow">Debts (What you owe)</p>
+        <p className="eyebrow">Liabilities (Takes money out)</p>
         <div className="list-stack">
-          {debts.map((debt) => (
-            <div className="list-row" key={debt.id}>
-              <div>
-                <p className="list-title">{debt.name}</p>
-                <p className="list-sub">
-                  {debt.aprPct}% APR {debt.aprPct >= 8 ? '· High interest' : '· Low/moderate'}
-                </p>
+          {debts.map((debt) => {
+            const monthlyCost = (debt.balance * (debt.aprPct / 100)) / 12;
+            return (
+              <div className="list-row" key={debt.id}>
+                <div>
+                  <p className="list-title">{debt.name}</p>
+                  <p className="list-sub">
+                    {debt.aprPct}% APR · −{fmt(monthlyCost)}/mo interest drain
+                  </p>
+                </div>
+                <input
+                  type="number"
+                  min={0}
+                  step={50}
+                  aria-label={`${debt.name} balance`}
+                  className="inline-input"
+                  value={debt.balance}
+                  onChange={(e) => onUpdateDebt(debt.id, { balance: Number(e.target.value) || 0 })}
+                />
               </div>
-              <input
-                type="number"
-                min={0}
-                step={50}
-                aria-label={`${debt.name} balance`}
-                className="inline-input"
-                value={debt.balance}
-                onChange={(e) => onUpdateDebt(debt.id, { balance: Number(e.target.value) || 0 })}
-              />
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 
       <section className="card">
         <div className="section-title">
-          <span>Money in Plain English</span>
+          <span>Learn the Economy</span>
         </div>
-        {GLOSSARY_TERMS.map((item) => {
-          const isOpen = openTermId === item.id;
-          return (
-            <div key={item.id} className="accordion-item">
+
+        <div className="segment-group" style={{ marginBottom: 12 }}>
+          <button
+            type="button"
+            className={`segment-btn ${learnMode === 'playbook' ? 'active' : ''}`}
+            onClick={() => setLearnMode('playbook')}
+          >
+            Playbook
+          </button>
+          <button
+            type="button"
+            className={`segment-btn ${learnMode === 'game' ? 'active' : ''}`}
+            onClick={() => setLearnMode('game')}
+          >
+            Rat Race Game
+          </button>
+          <button
+            type="button"
+            className={`segment-btn ${learnMode === 'glossary' ? 'active' : ''}`}
+            onClick={() => setLearnMode('glossary')}
+          >
+            Plain English
+          </button>
+        </div>
+
+        {learnMode === 'playbook' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {PLAYBOOK_LESSONS.map((lesson) => (
+              <div
+                key={lesson.id}
+                style={{
+                  padding: 12,
+                  borderRadius: 12,
+                  border: '1px solid var(--border)',
+                  background: 'var(--bg-canvas)',
+                }}
+              >
+                <p className="eyebrow" style={{ marginBottom: 2 }}>
+                  {lesson.source}
+                </p>
+                <p className="list-title" style={{ marginBottom: 4 }}>
+                  {lesson.title}
+                </p>
+                <p className="muted" style={{ fontSize: 12.5, marginBottom: 6 }}>
+                  {lesson.plainEnglish}
+                </p>
+                <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: 'var(--primary)' }}>
+                  Try this: {lesson.actionTip}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {learnMode === 'game' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div className="row-between">
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700 }}>
+                <Gamepad2 size={16} color="var(--primary)" /> Month {game.month}
+              </span>
               <button
                 type="button"
-                className="accordion-trigger"
-                aria-expanded={isOpen}
-                onClick={() => setOpenTermId(isOpen ? null : item.id)}
+                className="btn btn-soft btn-sm"
+                onClick={() =>
+                  setGame(createRatRaceGame(monthlyTakeHomeIncome, coreMonthlyLiving, netWorth.totalCash))
+                }
               >
-                <div>
-                  <p className="list-title">{item.term}</p>
-                  <p className="list-sub">{item.shortTag}</p>
-                </div>
-                {isOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                <RotateCcw size={13} /> New Run
               </button>
-              {isOpen && (
-                <div className="accordion-body">
-                  <p style={{ margin: 0 }}>{item.plainSummary}</p>
-                  <div className="example-box">
-                    <strong>Example:</strong> {item.realExample}
-                  </div>
-                </div>
-              )}
             </div>
-          );
-        })}
+
+            <div className="grid-2" style={{ gap: 8 }}>
+              <div className="metric-box" style={{ padding: 10 }}>
+                <p className="metric-label">Cash on hand</p>
+                <p className="metric-val" style={{ fontSize: 16 }}>
+                  {fmt(game.cash)}
+                </p>
+              </div>
+              <div className="metric-box" style={{ padding: 10 }}>
+                <p className="metric-label">Sleep Income / Bills</p>
+                <p className="metric-val" style={{ fontSize: 16, color: 'var(--primary)' }}>
+                  {fmt(game.sleepIncomeMonthly)} / {fmt(game.billsMonthly)}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <div className="progress-track light" style={{ margin: '4px 0' }}>
+                <div className="progress-fill primary" style={{ width: `${gameFreedomPct}%` }} />
+              </div>
+              <p className="list-sub">
+                Escape goal: {gameFreedomPct}% of monthly bills covered by Sleep Income
+              </p>
+            </div>
+
+            <p
+              className="muted"
+              style={{
+                padding: '8px 10px',
+                borderRadius: 9,
+                background:
+                  game.status === 'won'
+                    ? 'var(--success-bg)'
+                    : game.status === 'lost'
+                      ? 'var(--danger-bg)'
+                      : 'var(--surface-muted)',
+                fontSize: 12.5,
+              }}
+            >
+              {game.lastOutcome}
+            </p>
+
+            {game.status === 'playing' && (
+              <div
+                style={{
+                  padding: 13,
+                  borderRadius: 12,
+                  border: '1px solid var(--border-strong)',
+                  background: 'var(--surface)',
+                }}
+              >
+                <p className="eyebrow">{currentCard.lessonTag}</p>
+                <p style={{ fontSize: 15, fontWeight: 700, margin: '2px 0 6px' }}>
+                  {currentCard.title}
+                </p>
+                <p className="muted" style={{ fontSize: 12.5, marginBottom: 10 }}>
+                  {currentCard.description}
+                </p>
+                <div className="grid-2" style={{ gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => setGame((g) => playRatRaceTurn(g, 'accept'))}
+                  >
+                    {currentCard.acceptLabel}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-soft btn-sm"
+                    onClick={() => setGame((g) => playRatRaceTurn(g, 'pass'))}
+                  >
+                    {currentCard.passLabel}
+                  </button>
+                </div>
+                {game.debtBalance > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-soft btn-sm btn-full"
+                    style={{ marginTop: 8 }}
+                    onClick={() => setGame((g) => playRatRaceTurn(g, 'pay_debt'))}
+                  >
+                    Pay off debt (${Math.min(game.debtBalance, 500)} of ${game.debtBalance})
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {learnMode === 'glossary' && (
+          <div>
+            {GLOSSARY_TERMS.map((item) => {
+              const isOpen = openTermId === item.id;
+              return (
+                <div key={item.id} className="accordion-item">
+                  <button
+                    type="button"
+                    className="accordion-trigger"
+                    aria-expanded={isOpen}
+                    onClick={() => setOpenTermId(isOpen ? null : item.id)}
+                  >
+                    <div>
+                      <p className="list-title">{item.term}</p>
+                      <p className="list-sub">{item.shortTag}</p>
+                    </div>
+                    {isOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                  </button>
+                  {isOpen && (
+                    <div className="accordion-body">
+                      <p style={{ margin: 0 }}>{item.plainSummary}</p>
+                      <div className="example-box">
+                        <strong>Example:</strong> {item.realExample}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
     </>
   );

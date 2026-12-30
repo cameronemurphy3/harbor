@@ -3,7 +3,7 @@ import type { CashFlowSummary } from '../engine/cashFlow.ts';
 import type { SmartMove } from '../engine/coach.ts';
 import { formatCurrency, formatPct, formatShortDate } from '../engine/format.ts';
 import type { NycReadinessSummary } from '../engine/nycPlan.ts';
-import type { NetWorthSummary } from '../engine/wealth.ts';
+import type { FreedomMetrics, NetWorthSummary } from '../engine/wealth.ts';
 import type { ChecklistItem, NycPlan, TabId } from '../types/finance.ts';
 
 interface TodayTabProps {
@@ -11,6 +11,7 @@ interface TodayTabProps {
   plan: NycPlan;
   cashFlow: CashFlowSummary;
   netWorth: NetWorthSummary;
+  freedom: FreedomMetrics;
   smartMove: SmartMove;
   currencyCode: string;
   checklist: ChecklistItem[];
@@ -24,6 +25,7 @@ export function TodayTab({
   plan,
   cashFlow,
   netWorth,
+  freedom,
   smartMove,
   currencyCode,
   checklist,
@@ -126,10 +128,10 @@ export function TodayTab({
         </div>
 
         <div className="card" style={{ padding: 14 }}>
-          <p className="metric-label">Total Net Worth</p>
-          <p className="metric-val">{fmt(netWorth.netWorth)}</p>
+          <p className="metric-label">Months of Freedom</p>
+          <p className="metric-val">{freedom.monthsOfFreedom.toFixed(1)} mo</p>
           <p className="metric-sub">
-            {fmt(netWorth.totalAssets)} owned − {fmt(netWorth.totalDebts)} owed
+            Sleep income: <strong>{fmt(freedom.monthlySleepIncome)}/mo</strong>
           </p>
         </div>
       </div>
